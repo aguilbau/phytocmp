@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 
-from collections import Counter
 import argparse
+import collections
 import csv
 import math
 import re
+import statistics
 
 
 COEFFS_MAPPING = {1: 1, 2: 3, 3: 7, 4: 15, 5: 25}
@@ -29,7 +30,7 @@ def convert_coeff(value, mode="log", strict=False):
     if iv not in COEFFS_MAPPING:
         if strict:
             raise ValueError(f"Coefficient inconnu: {value}")
-        print(f"[WARN] Coefficient exotique '{value}' : fallback sur 1")
+        print(f"[WARN] Coefficient inconnu '{value}' : fallback sur 1")
         return 1
 
     if mode == "linear":
@@ -153,6 +154,7 @@ def main():
     parser.add_argument("--distance", choices=DIST_FUNCS.keys(), default="sorensen")
     parser.add_argument("--top", type=int, default=15)
     parser.add_argument("--coeffs", choices=["linear", "log"], default="log")
+    parser.add_argument("--print", help="Afficher les top X relevés les plus proches", action="store_true")
     args = parser.parse_args()
 
     # Parsing du relevé. On considère que les coeffs sont exprimés en braun-blanquet
@@ -165,12 +167,13 @@ def main():
     # Trie de la base de relevés
     dist_func = DIST_FUNCS[args.distance]
     scored = []
-    for releve in base:
+    for r in base:
         try:
-            d = dist_func(query_species, releve["species"])
+            d = dist_func(query_species, r["species"])
         except ValueError:
+            print(f"[WARN] Impossible de calculer la distance '{args.distance}' avec le relevé {r['id']}")
             continue
-        scored.append((d, releve))
+        scored.append((d, r))
     scored.sort(key=lambda x: x[0])
     topn = scored[: args.top]
 
@@ -180,15 +183,25 @@ def main():
         for k, v in items:
             print(f"  {k.ljust(maxlen)}    {v}")
 
-    for d, r in topn:
-        print(f"Relevé {r['id']} | Syntaxon: {r['syntaxon']} | Distance={d:.3f}")
-        print_table(r["species"].items())
-        print()
+    if args.print:
+        for d, r in topn:
+            print(f"Relevé: {r['id']} | Syntaxon: {r['syntaxon']} | Distance: {d:.3f}")
+            print_table(r["species"].items())
+            print()
 
-    # Synthèse triée par fréquence décroissante
-    counts = Counter([r["syntaxon"] for _, r in topn])
-    print("Synthèse syntaxons:")
-    print_table(counts.most_common())
+    # Synthèse triée par médiane de distances croissantes
+    syntaxons = collections.defaultdict(list)
+    for d, r in topn:
+        syntaxons[r["syntaxon"]].append(d)
+    synthese = sorted(
+        (
+            (f"{s}: {len(syntaxons[s])}", round(statistics.median(syntaxons[s]), 3))
+            for s in syntaxons
+        ),
+        key=lambda x: x[1],
+    )
+    print("Syntaxons proches:")
+    print_table(synthese)
 
 if __name__ == "__main__":
     main()
